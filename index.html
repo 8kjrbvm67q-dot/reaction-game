@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Reaction Timer: test your reflexes</title>
     <meta
+      name="claude:search"
+      content="A reaction-time game: wait for the panel to turn teal and say Click now, then click, tap or press Space as fast as possible to see your time in milliseconds. Dark minimal design with floating low-poly 3D shapes that react to each game state. Tracks personal best and average of the last five attempts. Also known as a reflex test or reaction speed test."
+    />
+    <meta
       name="description"
       content="A precise reaction-time game with an animated Three.js background. Wait for the signal, react, and see your time in milliseconds."
     />
@@ -17,7 +21,478 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap"
     />
-    <link rel="stylesheet" href="css/styles.css" />
+    <style>
+/* ==========================================================================
+   Tokens: the same custom properties are read by the Three.js scene.
+   ========================================================================== */
+:root {
+  --bg: #0f1115;
+  --surface: #1a1d24;
+  --text: #f2f4f8;
+  --text-muted: #8b93a1;
+  --accent: #7c5cff;
+  --wait: #f5a524;
+  --go: #2dd4bf;
+  --error: #f2555a;
+
+  --font-heading: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --radius-lg: 28px;
+  --radius-md: 14px;
+  --border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  --gap: clamp(12px, 2.2vw, 20px);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--text);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  /* Plain CSS background: visible behind the transparent canvas, and the
+     whole background when WebGL is unavailable. */
+  background:
+    radial-gradient(60vmax 60vmax at 12% 8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
+    radial-gradient(50vmax 50vmax at 92% 96%, color-mix(in srgb, var(--go) 7%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+.scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.no-webgl .scene {
+  display: none;
+}
+
+/* ==========================================================================
+   Layout
+   ========================================================================== */
+.app {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--gap);
+  width: 100%;
+  max-width: 1120px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: clamp(14px, 3vw, 32px);
+  padding-bottom: max(clamp(14px, 3vw, 32px), env(safe-area-inset-bottom));
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: -0.01em;
+}
+
+.brand-mark {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--accent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.brand-tag {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+/* ==========================================================================
+   Stage: the play area. Each state is text + colour, never colour alone.
+   ========================================================================== */
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: min(68vh, 620px);
+  padding: clamp(20px, 5vw, 56px);
+  border: var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 240ms ease,
+    border-color 240ms ease;
+}
+
+.stage-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 40rem;
+}
+
+.eyebrow {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.status-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: clamp(2.25rem, 7vw, 4.5rem);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.status-hint {
+  margin: 0;
+  max-width: 34rem;
+  color: var(--text-muted);
+  font-size: clamp(0.95rem, 2.2vw, 1.075rem);
+}
+
+.status-hint:empty {
+  display: none;
+}
+
+.result {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.25em;
+  margin: 4px 0 0;
+  line-height: 1;
+}
+
+.result[hidden] {
+  display: none;
+}
+
+.result-value {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: clamp(4.75rem, 16vw, 9.5rem); /* never below 72px */
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+
+.result-unit {
+  font-family: var(--font-mono);
+  font-size: clamp(1.25rem, 3.5vw, 2rem);
+  color: var(--text-muted);
+}
+
+.key-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+kbd {
+  padding: 1px 6px;
+  border: var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* --- waiting: amber ----------------------------------------------------- */
+.stage[data-state='waiting'] {
+  cursor: pointer;
+  border-color: var(--wait);
+  background: color-mix(in srgb, var(--wait) 13%, color-mix(in srgb, var(--surface) 80%, transparent));
+}
+
+.stage[data-state='waiting'] .status-title,
+.stage[data-state='waiting'] .eyebrow {
+  color: var(--wait);
+}
+
+/* --- ready: teal. No transition, so the signal is fully visible in the
+       very frame the timer starts. ---------------------------------------- */
+.stage[data-state='ready'] {
+  cursor: pointer;
+  border-color: var(--go);
+  background: color-mix(in srgb, var(--go) 94%, transparent);
+  color: var(--bg);
+  transition: none;
+}
+
+.stage[data-state='ready'] .stage-inner {
+  max-width: none;
+}
+
+.stage[data-state='ready'] .status-title {
+  font-size: clamp(3rem, 12vw, 8.5rem);
+  white-space: nowrap;
+  color: var(--bg);
+}
+
+.stage[data-state='ready'] .eyebrow {
+  color: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+/* --- tooEarly: coral ----------------------------------------------------- */
+.stage[data-state='tooEarly'] {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 14%, color-mix(in srgb, var(--surface) 80%, transparent));
+}
+
+.stage[data-state='tooEarly'] .status-title,
+.stage[data-state='tooEarly'] .eyebrow {
+  color: var(--error);
+}
+
+/* --- result ------------------------------------------------------------- */
+/* Also instant: fading out of teal would put the number on a muddy background. */
+.stage[data-state='result'] {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  transition: none;
+}
+
+.stage[data-state='result'] .status-title {
+  font-size: clamp(1.25rem, 3.5vw, 1.75rem);
+  letter-spacing: -0.01em;
+}
+
+.stage[data-state='result'].is-best {
+  border-color: var(--go);
+}
+
+.stage[data-state='result'].is-best .eyebrow {
+  color: var(--go);
+}
+
+/* ==========================================================================
+   Buttons
+   ========================================================================== */
+.btn {
+  min-height: 48px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  font: 600 1rem/1 var(--font-body);
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    background-color 160ms ease,
+    opacity 160ms ease;
+}
+
+.btn:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  margin-top: 8px;
+  min-width: 160px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
+.btn-primary:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+
+.btn-ghost {
+  min-height: 40px;
+  padding: 0 18px;
+  background: transparent;
+  color: var(--text-muted);
+  border: var(--border);
+  font-size: 0.875rem;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.btn-ghost.is-armed {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+/* ==========================================================================
+   Stats
+   ========================================================================== */
+.stats {
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 2.5vw, 20px) clamp(16px, 3vw, 24px);
+  border: var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.stat dt {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.stat dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: clamp(1.1rem, 3vw, 1.5rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-item {
+  padding: 4px 10px;
+  border: var(--border);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.recent-item::after {
+  content: ' ms';
+  opacity: 0.6;
+}
+
+.recent-item.is-best {
+  color: var(--go);
+  border-color: color-mix(in srgb, var(--go) 50%, transparent);
+}
+
+.stats-footer .btn-ghost {
+  margin-left: auto;
+}
+
+/* ==========================================================================
+   Utilities and media queries
+   ========================================================================== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.noscript {
+  text-align: center;
+  color: var(--error);
+}
+
+/* Touch-only devices: no keyboard hint. */
+@media (hover: none) and (pointer: coarse) {
+  .key-hint {
+    display: none !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .stage {
+    min-height: 58vh;
+  }
+
+  .stats-grid {
+    gap: 8px;
+  }
+
+  .stat dt {
+    font-size: 0.72rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+    </style>
 
     <!-- Three.js pinned to one version; no bundler needed. -->
     <script type="importmap">
@@ -27,7 +502,6 @@
         }
       }
     </script>
-    <script type="module" src="js/main.js"></script>
   </head>
   <body>
     <canvas id="scene" class="scene" aria-hidden="true"></canvas>
@@ -79,5 +553,964 @@
       <p id="announcer" class="sr-only" aria-live="assertive" aria-atomic="true"></p>
       <noscript><p class="noscript">This game needs JavaScript enabled.</p></noscript>
     </div>
+    <script type="module">
+let THREE; // Three.js namespace, set by loadScene()
+
+// ==================== game ====================
+/**
+ * Pure game logic: an explicit finite state machine.
+ *
+ * `transition(state, event)` never touches the DOM, timers, or the clock.
+ * Everything time-related arrives inside the event, which keeps this module
+ * deterministic and trivially unit-testable.
+ */
+
+const Phase = Object.freeze({
+  IDLE: 'idle',
+  WAITING: 'waiting',
+  READY: 'ready',
+  RESULT: 'result',
+  TOO_EARLY: 'tooEarly',
+});
+
+const EventType = Object.freeze({
+  START: 'START',
+  SIGNAL: 'SIGNAL',
+  INPUT: 'INPUT',
+  RESET: 'RESET',
+});
+
+const MIN_DELAY_MS = 2000;
+const MAX_DELAY_MS = 5000;
+
+function initialState() {
+  return { phase: Phase.IDLE, delayMs: null, signalAt: null, reactionMs: null };
+}
+
+/** Random waiting delay in [MIN_DELAY_MS, MAX_DELAY_MS). `random` is injectable for tests. */
+function randomDelay(random = Math.random) {
+  return MIN_DELAY_MS + random() * (MAX_DELAY_MS - MIN_DELAY_MS);
+}
+
+function isRoundActive(phase) {
+  return phase === Phase.WAITING || phase === Phase.READY;
+}
+
+/**
+ * Returns the next state, or the SAME object reference when the event is not
+ * valid in the current phase. Callers rely on that identity check to ignore
+ * stray inputs (double taps, ghost signals, key repeats).
+ */
+function transition(state, event) {
+  if (event.type === EventType.RESET) {
+    return state.phase === Phase.IDLE ? state : initialState();
+  }
+
+  switch (state.phase) {
+    case Phase.IDLE:
+    case Phase.RESULT:
+    case Phase.TOO_EARLY:
+      if (event.type === EventType.START) {
+        return { phase: Phase.WAITING, delayMs: event.delayMs, signalAt: null, reactionMs: null };
+      }
+      return state;
+
+    case Phase.WAITING:
+      if (event.type === EventType.SIGNAL) {
+        return { ...state, phase: Phase.READY, signalAt: event.at };
+      }
+      if (event.type === EventType.INPUT) {
+        return { ...state, phase: Phase.TOO_EARLY };
+      }
+      return state;
+
+    case Phase.READY:
+      if (event.type !== EventType.INPUT) return state;
+      // An input stamped before the signal frame was physically a false start,
+      // even if its handler only ran after the signal was shown.
+      if (event.at < state.signalAt) {
+        return { ...state, phase: Phase.TOO_EARLY };
+      }
+      return { ...state, phase: Phase.RESULT, reactionMs: event.at - state.signalAt };
+
+    default:
+      return state;
+  }
+}
+
+// ==================== controller ====================
+/**
+ * Game controller: owns the current state, the waiting timer and the signal
+ * frame. It is the only place that schedules anything, so "clear pending work
+ * on every state change" is enforced in exactly one function.
+ *
+ * All browser APIs are injectable, which lets the tests drive time manually.
+ */
+
+/** How long "Too early!" stays on screen before the round restarts. */
+const TOO_EARLY_PAUSE_MS = 1500;
+/** Starts are ignored briefly after a result so a double tap can't skip it. */
+const RESULT_INPUT_LOCK_MS = 500;
+
+function createGameController(deps = {}) {
+  const {
+    clock = () => performance.now(),
+    random = Math.random,
+    setTimer = (fn, ms) => setTimeout(fn, ms),
+    clearTimer = (id) => clearTimeout(id),
+    requestFrame = (fn) => requestAnimationFrame(fn),
+    cancelFrame = (id) => cancelAnimationFrame(id),
+  } = deps;
+
+  let state = initialState();
+  let timerId = null;
+  let frameId = null;
+  let startLockedUntil = -Infinity;
+  const listeners = new Set();
+
+  function cancelPending() {
+    if (timerId !== null) {
+      clearTimer(timerId);
+      timerId = null;
+    }
+    if (frameId !== null) {
+      cancelFrame(frameId);
+      frameId = null;
+    }
+  }
+
+  function showSignalOnNextFrame() {
+    timerId = null;
+    // The timestamp is taken inside the frame callback, and subscribers update
+    // the DOM synchronously right after, so the clock starts in the same frame
+    // that paints "Click now!".
+    frameId = requestFrame(() => {
+      frameId = null;
+      dispatch({ type: EventType.SIGNAL, at: clock() });
+    });
+  }
+
+  function scheduleFor(next) {
+    if (next.phase === Phase.WAITING) {
+      timerId = setTimer(showSignalOnNextFrame, next.delayMs);
+    } else if (next.phase === Phase.TOO_EARLY) {
+      timerId = setTimer(() => {
+        timerId = null;
+        beginRound();
+      }, TOO_EARLY_PAUSE_MS);
+    }
+  }
+
+  function dispatch(event) {
+    const next = transition(state, event);
+    if (next === state) return false;
+
+    const previous = state;
+    state = next;
+    cancelPending();
+    scheduleFor(next);
+    if (next.phase === Phase.RESULT) {
+      startLockedUntil = clock() + RESULT_INPUT_LOCK_MS;
+    }
+    listeners.forEach((listener) => listener(next, previous));
+    return true;
+  }
+
+  function beginRound() {
+    return dispatch({ type: EventType.START, delayMs: randomDelay(random) });
+  }
+
+  return {
+    getState: () => state,
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    /** Starts a round from the start screen or the result screen. */
+    start() {
+      const canStart = state.phase === Phase.IDLE || state.phase === Phase.RESULT;
+      if (!canStart || clock() < startLockedUntil) return false;
+      return beginRound();
+    },
+
+    /** Reaction input. `at` should be the input event's high-resolution timestamp. */
+    press(at = clock()) {
+      if (state.phase !== Phase.WAITING && state.phase !== Phase.READY) return false;
+      return dispatch({ type: EventType.INPUT, at });
+    },
+
+    /** Aborts any round (e.g. the tab was hidden) without recording a score. */
+    reset() {
+      return dispatch({ type: EventType.RESET });
+    },
+
+    destroy() {
+      cancelPending();
+      listeners.clear();
+    },
+  };
+}
+
+// ==================== stats ====================
+/**
+ * Pure statistics helpers. A "record" is the persisted shape:
+ *   { attempts: number[], best: number | null }
+ * `best` is stored separately so trimming old attempts never loses it.
+ */
+
+const HISTORY_LIMIT = 100;
+const AVERAGE_WINDOW = 5;
+
+const VERDICTS = [
+  [180, 'Lightning fast'],
+  [230, 'Excellent'],
+  [280, 'Great'],
+  [350, 'Good'],
+  [Infinity, 'Keep practicing'],
+];
+
+function emptyRecord() {
+  return { attempts: [], best: null };
+}
+
+function isValidTime(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0;
+}
+
+function recordAttempt(record, ms, limit = HISTORY_LIMIT) {
+  if (!isValidTime(ms)) return record;
+  const attempts = [...record.attempts, ms].slice(-limit);
+  const best = record.best === null ? ms : Math.min(record.best, ms);
+  return { attempts, best };
+}
+
+function isNewBest(record, ms) {
+  return isValidTime(ms) && (record.best === null || ms < record.best);
+}
+
+function averageOfLast(attempts, count = AVERAGE_WINDOW) {
+  const recent = attempts.slice(-count);
+  if (recent.length === 0) return null;
+  return recent.reduce((sum, ms) => sum + ms, 0) / recent.length;
+}
+
+function summarize(record) {
+  return {
+    best: record.best,
+    average: averageOfLast(record.attempts),
+    count: record.attempts.length,
+    recent: record.attempts.slice(-AVERAGE_WINDOW),
+  };
+}
+
+function verdict(ms) {
+  return VERDICTS.find(([limit]) => ms < limit)[1];
+}
+
+// ==================== storage ====================
+/**
+ * localStorage persistence. Every call is defensive: storage can be missing,
+ * full, disabled (Safari private mode) or contain hand-edited garbage, and the
+ * game must keep working in all of those cases.
+ */
+
+const STORAGE_KEY = 'reaction-timer:v1';
+
+function defaultStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null; // Accessing localStorage itself can throw when cookies are blocked.
+  }
+}
+
+function sanitizeRecord(data) {
+  const attempts = Array.isArray(data?.attempts)
+    ? data.attempts.filter(isValidTime).map(Math.round).slice(-HISTORY_LIMIT)
+    : [];
+  const candidates = isValidTime(data?.best) ? [Math.round(data.best), ...attempts] : attempts;
+  const best = candidates.length ? Math.min(...candidates) : null;
+  return { attempts, best };
+}
+
+function loadRecord(storage = defaultStorage()) {
+  try {
+    const raw = storage?.getItem(STORAGE_KEY);
+    return raw ? sanitizeRecord(JSON.parse(raw)) : emptyRecord();
+  } catch {
+    return emptyRecord();
+  }
+}
+
+function saveRecord(record, storage = defaultStorage()) {
+  try {
+    storage?.setItem(STORAGE_KEY, JSON.stringify(record));
+    return Boolean(storage);
+  } catch {
+    return false;
+  }
+}
+
+function clearRecord(storage = defaultStorage()) {
+  try {
+    storage?.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing to clear if storage is unavailable.
+  }
+  return emptyRecord();
+}
+
+// ==================== ui ====================
+/**
+ * DOM rendering. Receives state, writes text and attributes, never decides
+ * game rules. The `ready` path is deliberately tiny (a data attribute and a
+ * few textContent writes) so painting the signal costs almost nothing.
+ */
+
+const COPY = {
+  [Phase.IDLE]: {
+    eyebrow: 'Reaction test',
+    title: 'How fast are you?',
+    hint: 'When the panel turns teal and says “Click now!”, react as fast as you can.',
+    button: 'Start',
+    announce: '',
+  },
+  [Phase.WAITING]: {
+    eyebrow: 'Get ready',
+    title: 'Wait for it…',
+    hint: 'Don’t press yet. The signal appears in 2 to 5 seconds.',
+    announce: 'Wait for the signal.',
+  },
+  [Phase.READY]: {
+    eyebrow: 'Go',
+    title: 'Click now!',
+    hint: '',
+    announce: 'Click now!',
+  },
+  [Phase.TOO_EARLY]: {
+    eyebrow: 'False start',
+    title: 'Too early!',
+    hint: 'You pressed before the signal. No score recorded. Restarting…',
+    announce: 'Too early! No score recorded. Restarting.',
+  },
+  [Phase.RESULT]: {
+    button: 'Try again',
+  },
+};
+
+const CLEAR_CONFIRM_MS = 3000;
+const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function formatMs(ms) {
+  return ms === null ? '—' : `${Math.round(ms)} ms`;
+}
+
+function comparisonText({ ms, isNewBest, previousBest }) {
+  if (previousBest === null) return 'Your first recorded attempt.';
+  if (isNewBest) return `${previousBest - ms} ms faster than your previous best.`;
+  if (ms === previousBest) return 'You matched your personal best.';
+  return `${ms - previousBest} ms off your best (${previousBest} ms).`;
+}
+
+function createUI(root = document) {
+  const $ = (id) => root.getElementById(id);
+  const el = {
+    stage: $('stage'),
+    eyebrow: $('status-eyebrow'),
+    title: $('status-title'),
+    result: $('result'),
+    resultValue: $('result-value'),
+    hint: $('status-hint'),
+    primaryButton: $('primary-btn'),
+    keyHint: $('key-hint'),
+    best: $('stat-best'),
+    average: $('stat-avg'),
+    count: $('stat-count'),
+    recent: $('recent-list'),
+    clearButton: $('clear-btn'),
+    announcer: $('announcer'),
+  };
+
+  function announce(message) {
+    if (message) el.announcer.textContent = message;
+  }
+
+  function renderResult(meta) {
+    const { ms, isNewBest, previousBest } = meta;
+    if (previousBest === null) el.eyebrow.textContent = 'Your first result';
+    else el.eyebrow.textContent = isNewBest ? 'New personal best!' : 'Your reaction time';
+    el.title.textContent = verdict(ms);
+    el.resultValue.textContent = String(ms);
+    el.hint.textContent = comparisonText(meta);
+    el.result.hidden = false;
+    el.stage.classList.toggle('is-best', isNewBest);
+
+    if (!prefersReducedMotion()) {
+      el.result.animate(
+        [
+          { transform: 'scale(0.92)', opacity: 0 },
+          { transform: 'scale(1)', opacity: 1 },
+        ],
+        { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      );
+    }
+    announce(`${ms} milliseconds. ${isNewBest ? 'New personal best!' : verdict(ms)}.`);
+  }
+
+  function render(state, meta = {}) {
+    const { phase } = state;
+    const copy = COPY[phase];
+    el.stage.dataset.state = phase;
+
+    if (phase === Phase.RESULT) {
+      renderResult(meta);
+    } else {
+      el.eyebrow.textContent = copy.eyebrow;
+      el.title.textContent = copy.title;
+      el.hint.textContent = copy.hint;
+      el.result.hidden = true;
+      el.stage.classList.remove('is-best');
+      announce(copy.announce);
+    }
+
+    const showButton = phase === Phase.IDLE || phase === Phase.RESULT;
+    el.primaryButton.hidden = !showButton;
+    el.keyHint.hidden = !showButton;
+    if (showButton) el.primaryButton.textContent = copy.button;
+  }
+
+  function renderStats(summary) {
+    el.best.textContent = formatMs(summary.best);
+    el.average.textContent = formatMs(summary.average);
+    el.count.textContent = String(summary.count);
+
+    const items = summary.recent.map((ms) => {
+      const li = root.createElement('li');
+      li.className = ms === summary.best ? 'recent-item is-best' : 'recent-item';
+      li.textContent = String(ms);
+      return li;
+    });
+    el.recent.replaceChildren(...items);
+    el.recent.hidden = items.length === 0;
+    el.clearButton.disabled = summary.count === 0;
+  }
+
+  /** Two-step confirmation instead of window.confirm(), which blocks the page. */
+  function onClearRequest(handler) {
+    const label = el.clearButton.textContent;
+    let disarmTimer = null;
+
+    const disarm = () => {
+      clearTimeout(disarmTimer);
+      disarmTimer = null;
+      el.clearButton.textContent = label;
+      el.clearButton.classList.remove('is-armed');
+    };
+
+    el.clearButton.addEventListener('click', () => {
+      if (disarmTimer === null) {
+        el.clearButton.textContent = 'Click again to confirm';
+        el.clearButton.classList.add('is-armed');
+        disarmTimer = setTimeout(disarm, CLEAR_CONFIRM_MS);
+        return;
+      }
+      disarm();
+      handler();
+      announce('History cleared.');
+    });
+  }
+
+  return { elements: el, render, renderStats, onClearRequest };
+}
+
+// ==================== scene ====================
+/**
+ * Three.js background. It only *listens* to game state via setState(); it
+ * never reads input or touches timing. It runs its own requestAnimationFrame
+ * loop, separate from the game's single signal frame.
+ */
+
+const MAX_PIXEL_RATIO = 2;
+const MAX_FRAME_DT = 0.1; // seconds; avoids jumps after a stall
+const FOV = 50;
+const CAMERA_Z = 14;
+const SHAPE_COUNT = { compact: 12, regular: 18 };
+
+const DRIFT_AMPLITUDE = 0.45;
+const TREMBLE_AMPLITUDE = 0.035;
+const TREMBLE_FREQUENCY = 38;
+const PARALLAX = { x: 0.9, y: 0.6 };
+const SPRING = { stiffness: 38, damping: 7 };
+const MOOD_EASE_RATE = 5;
+
+/** Per-state targets. `tint` names a CSS custom property from the palette. */
+const MOODS = {
+  idle: { tint: 'accent', glow: 0.06, speed: 1, tension: 0 },
+  waiting: { tint: 'wait', glow: 0.55, speed: 0.45, tension: 1 },
+  ready: { tint: 'go', glow: 0.9, speed: 1.6, tension: 0 },
+  tooEarly: { tint: 'error', glow: 0.7, speed: 0.6, tension: 0 },
+  result: { tint: 'accent', glow: 0.35, speed: 1.15, tension: 0 },
+};
+
+function isWebGLAvailable() {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(window.WebGL2RenderingContext && canvas.getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
+/** Reads the same CSS custom properties the stylesheet uses. */
+function readPalette() {
+  const styles = getComputedStyle(document.documentElement);
+  const color = (name) => new THREE.Color(styles.getPropertyValue(`--${name}`).trim());
+  return {
+    bg: color('bg'),
+    surface: color('surface'),
+    text: color('text'),
+    muted: color('text-muted'),
+    accent: color('accent'),
+    wait: color('wait'),
+    go: color('go'),
+    error: color('error'),
+  };
+}
+
+/** Small seeded PRNG so the layout is identical on every load. */
+function seededRandom(seed) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function decay(value, dt, rate) {
+  return value * Math.exp(-rate * dt);
+}
+
+function createShapes({ count, aspect, geometries, materials }) {
+  const rand = seededRandom(7);
+  const halfHeight = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * CAMERA_Z;
+  const halfWidth = halfHeight * aspect;
+  const shapes = [];
+
+  for (let i = 0; i < count; i += 1) {
+    // Keep the centre clear: the signal and the result number live there.
+    let sx;
+    let sy;
+    do {
+      sx = rand() * 2 - 1;
+      sy = rand() * 2 - 1;
+    } while (Math.abs(sx) < 0.38 && Math.abs(sy) < 0.42);
+
+    const z = -2 - rand() * 8;
+    const depthScale = (CAMERA_Z - z) / CAMERA_Z;
+    const base = new THREE.Vector3(sx * halfWidth * depthScale, sy * halfHeight * depthScale, z);
+
+    const material = i % 3 === 0 ? materials.wire : materials.solid;
+    const mesh = new THREE.Mesh(geometries[i % geometries.length], material);
+    mesh.scale.setScalar(0.5 + rand() * 0.9);
+    mesh.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
+    mesh.position.copy(base);
+
+    shapes.push({
+      mesh,
+      base,
+      direction: new THREE.Vector3(base.x, base.y, 0).normalize(),
+      reach: 0.6 + rand() * 0.8,
+      phase: new THREE.Vector3(rand(), rand(), rand()).multiplyScalar(Math.PI * 2),
+      frequency: new THREE.Vector3(0.15 + rand() * 0.2, 0.12 + rand() * 0.2, 0.1 + rand() * 0.15),
+      spin: new THREE.Vector3((rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5, (rand() - 0.5) * 0.3),
+    });
+  }
+  return shapes;
+}
+
+function createScene(canvas, { onContextLost } = {}) {
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  } catch {
+    return null;
+  }
+
+  const palette = readPalette();
+  const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  const finePointer = matchMedia('(pointer: fine)');
+  let reducedMotion = motionQuery.matches;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(palette.bg, 12, 28);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 60);
+  camera.position.set(0, 0, CAMERA_Z);
+
+  scene.add(new THREE.HemisphereLight(palette.text, palette.bg, 1.1));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+  keyLight.position.set(4, 6, 8);
+  scene.add(keyLight);
+
+  // Geometries and materials are shared by every mesh: 4 + 2 GPU resources total.
+  const geometries = [
+    new THREE.IcosahedronGeometry(1, 0),
+    new THREE.OctahedronGeometry(1, 0),
+    new THREE.TorusGeometry(0.75, 0.28, 6, 14),
+    new THREE.TetrahedronGeometry(1.1, 0),
+  ];
+  const wireBase = palette.muted.clone();
+  const materials = {
+    solid: new THREE.MeshStandardMaterial({
+      color: palette.surface.clone().lerp(palette.muted, 0.35),
+      emissive: palette.accent.clone(),
+      emissiveIntensity: MOODS.idle.glow,
+      flatShading: true,
+      roughness: 0.6,
+      metalness: 0.1,
+    }),
+    wire: new THREE.MeshBasicMaterial({
+      color: wireBase.clone(),
+      wireframe: true,
+      transparent: true,
+      opacity: 0.35,
+    }),
+  };
+
+  const compact = matchMedia('(max-width: 640px)').matches;
+  const shapes = createShapes({
+    count: compact ? SHAPE_COUNT.compact : SHAPE_COUNT.regular,
+    aspect: window.innerWidth / window.innerHeight,
+    geometries,
+    materials,
+  });
+  shapes.forEach(({ mesh }) => scene.add(mesh));
+
+  // Animated values, eased toward the current mood every frame.
+  const mood = { ...MOODS.idle };
+  let targetMood = MOODS.idle;
+  const tint = palette.accent.clone();
+  const targetTint = palette.accent.clone();
+  const pulse = { offset: 0, velocity: 0 };
+  const pointer = { x: 0, y: 0 };
+  let flash = 0;
+  let shake = 0;
+  let spinBoost = 0;
+  let driftTime = 0;
+
+  let rafId = null;
+  let lastFrame = 0;
+  let disposed = false;
+
+  function applyMaterials() {
+    materials.solid.emissive.copy(tint);
+    materials.solid.emissiveIntensity = mood.glow + flash;
+    materials.wire.color.copy(wireBase).lerp(tint, Math.min(1, mood.glow + flash));
+  }
+
+  function updateShapes(dt, seconds) {
+    const tremble = mood.tension * TREMBLE_AMPLITUDE;
+    const spinFactor = dt * mood.speed * (1 + spinBoost);
+
+    for (const shape of shapes) {
+      const { mesh, base, direction, reach, phase, frequency, spin } = shape;
+      const push = pulse.offset * reach;
+      mesh.position.set(
+        base.x + Math.sin(driftTime * frequency.x + phase.x) * DRIFT_AMPLITUDE + direction.x * push +
+          Math.sin(seconds * TREMBLE_FREQUENCY + phase.y) * tremble,
+        base.y + Math.cos(driftTime * frequency.y + phase.y) * DRIFT_AMPLITUDE + direction.y * push +
+          Math.cos(seconds * TREMBLE_FREQUENCY + phase.x) * tremble,
+        base.z + Math.sin(driftTime * frequency.z + phase.z) * DRIFT_AMPLITUDE * 0.5,
+      );
+      mesh.rotation.x += spin.x * spinFactor;
+      mesh.rotation.y += spin.y * spinFactor;
+      mesh.rotation.z += spin.z * spinFactor;
+    }
+  }
+
+  function updateCamera(dt) {
+    const k = 1 - Math.exp(-dt * 3);
+    const targetX = finePointer.matches ? pointer.x * PARALLAX.x : 0;
+    const targetY = finePointer.matches ? -pointer.y * PARALLAX.y : 0;
+    camera.position.x += (targetX - camera.position.x) * k;
+    camera.position.y += (targetY - camera.position.y) * k;
+    camera.position.z = CAMERA_Z;
+    if (shake > 0.001) {
+      camera.position.x += (Math.random() - 0.5) * shake * 0.5;
+      camera.position.y += (Math.random() - 0.5) * shake * 0.5;
+    }
+    camera.lookAt(0, 0, 0);
+  }
+
+  function update(dt, seconds) {
+    const k = 1 - Math.exp(-dt * MOOD_EASE_RATE);
+    mood.glow += (targetMood.glow - mood.glow) * k;
+    mood.speed += (targetMood.speed - mood.speed) * k;
+    mood.tension += (targetMood.tension - mood.tension) * k;
+    tint.lerp(targetTint, k);
+
+    flash = decay(flash, dt, 6);
+    shake = decay(shake, dt, 8);
+    spinBoost = decay(spinBoost, dt, 2.5);
+
+    // Damped spring: shapes overshoot outward, then settle back.
+    const acceleration = -SPRING.stiffness * pulse.offset - SPRING.damping * pulse.velocity;
+    pulse.velocity += acceleration * dt;
+    pulse.offset += pulse.velocity * dt;
+
+    driftTime += dt * mood.speed;
+    applyMaterials();
+    updateShapes(dt, seconds);
+    updateCamera(dt);
+  }
+
+  function render() {
+    renderer.render(scene, camera);
+  }
+
+  /** Reduced motion: jump straight to the mood, draw one still frame. */
+  function renderStill() {
+    Object.assign(mood, targetMood);
+    tint.copy(targetTint);
+    flash = 0;
+    shake = 0;
+    spinBoost = 0;
+    pulse.offset = 0;
+    pulse.velocity = 0;
+    camera.position.set(0, 0, CAMERA_Z);
+    camera.lookAt(0, 0, 0);
+    applyMaterials();
+    updateShapes(0, 0);
+    render();
+  }
+
+  function frame(now) {
+    rafId = requestAnimationFrame(frame);
+    const dt = Math.min(Math.max((now - lastFrame) / 1000, 0), MAX_FRAME_DT);
+    lastFrame = now;
+    update(dt, now / 1000);
+    render();
+  }
+
+  function startLoop() {
+    if (rafId !== null || disposed || reducedMotion || document.hidden) return;
+    lastFrame = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function stopLoop() {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+
+  function resize() {
+    const width = canvas.clientWidth || window.innerWidth;
+    const height = canvas.clientHeight || window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    if (rafId === null) renderStill();
+  }
+
+  function kick(strength) {
+    pulse.velocity += strength;
+  }
+
+  function setState(phase, meta = {}) {
+    if (disposed) return;
+    targetMood = MOODS[phase] ?? MOODS.idle;
+    const celebrateBest = phase === 'result' && meta.isNewBest;
+    targetTint.copy(celebrateBest ? palette.go : palette[targetMood.tint]);
+
+    if (reducedMotion) {
+      renderStill();
+      return;
+    }
+    if (phase === 'ready') {
+      flash = 1.2;
+      kick(4.5);
+    } else if (phase === 'tooEarly') {
+      shake = 1;
+    } else if (phase === 'result') {
+      const strength = celebrateBest ? 1.9 : 1;
+      kick(3 * strength);
+      spinBoost = 3 * strength;
+      flash = 0.5 * strength;
+    }
+  }
+
+  // --- Event wiring -------------------------------------------------------
+  function onPointerMove(event) {
+    pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
+    pointer.y = (event.clientY / window.innerHeight) * 2 - 1;
+  }
+
+  function onVisibilityChange() {
+    if (document.hidden) stopLoop();
+    else startLoop();
+  }
+
+  function onMotionPreferenceChange(event) {
+    reducedMotion = event.matches;
+    if (reducedMotion) {
+      stopLoop();
+      renderStill();
+    } else {
+      startLoop();
+    }
+  }
+
+  function handleContextLost(event) {
+    event.preventDefault();
+    stopLoop();
+    onContextLost?.();
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  motionQuery.addEventListener('change', onMotionPreferenceChange);
+  canvas.addEventListener('webglcontextlost', handleContextLost);
+
+  function destroy() {
+    if (disposed) return;
+    disposed = true;
+    stopLoop();
+    window.removeEventListener('resize', resize);
+    window.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    motionQuery.removeEventListener('change', onMotionPreferenceChange);
+    canvas.removeEventListener('webglcontextlost', handleContextLost);
+    shapes.forEach(({ mesh }) => scene.remove(mesh));
+    geometries.forEach((geometry) => geometry.dispose());
+    Object.values(materials).forEach((material) => material.dispose());
+    renderer.dispose();
+  }
+
+  resize();
+  startLoop();
+
+  return { setState, destroy };
+}
+
+// ==================== main ====================
+/**
+ * Entry point: wires game controller, UI, storage, input and the 3D scene.
+ * The game is fully usable before (and without) the 3D scene, which is
+ * loaded with a dynamic import so a CDN or WebGL failure can't break it.
+ */
+
+const ui = createUI(document);
+const game = createGameController();
+let record = loadRecord();
+let scene = null;
+
+/**
+ * Prefer the event's own timestamp: it marks when the input happened, not
+ * when the handler got to run. It shares performance.now()'s time origin in
+ * modern browsers; the guard falls back if a browser reports something odd.
+ */
+function inputTime(event) {
+  const now = performance.now();
+  const stamp = event.timeStamp;
+  return Number.isFinite(stamp) && stamp > 0 && stamp <= now ? stamp : now;
+}
+
+function isInteractiveElement(target) {
+  return target instanceof Element && target.closest('button, a, input, select, textarea') !== null;
+}
+
+function handleResult(state) {
+  const ms = Math.round(state.reactionMs);
+  const meta = { ms, isNewBest: isNewBest(record, ms), previousBest: record.best };
+  record = recordAttempt(record, ms);
+  saveRecord(record);
+  ui.renderStats(summarize(record));
+  return meta;
+}
+
+function onStateChange(state) {
+  const meta = state.phase === Phase.RESULT ? handleResult(state) : {};
+  // DOM first: the signal and the number are the heroes; the scene follows.
+  ui.render(state, meta);
+  scene?.setState(state.phase, meta);
+}
+
+function bindInput() {
+  const { stage, primaryButton } = ui.elements;
+
+  stage.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return; // no multi-touch, no right click
+    if (isInteractiveElement(event.target)) return; // buttons use their own click
+    if (!isRoundActive(game.getState().phase)) return;
+    event.preventDefault();
+    game.press(inputTime(event));
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    const { phase } = game.getState();
+
+    if (isRoundActive(phase)) {
+      event.preventDefault();
+      if (!event.repeat) game.press(inputTime(event));
+      return;
+    }
+    // A focused button activates natively; handling it here too would double-start.
+    if (event.repeat || isInteractiveElement(event.target)) return;
+    if (phase === Phase.IDLE || phase === Phase.RESULT) {
+      event.preventDefault();
+      game.start();
+    }
+  });
+
+  // `click` (not pointerdown) so mouse, touch, keyboard and assistive tech all work.
+  primaryButton.addEventListener('click', () => game.start());
+
+  ui.onClearRequest(() => {
+    record = clearRecord();
+    ui.renderStats(summarize(record));
+  });
+
+  // Hidden tabs throttle timers and skip frames, so any measurement would be wrong.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && isRoundActive(game.getState().phase)) game.reset();
+  });
+}
+
+function enableCssFallback(reason) {
+  document.documentElement.classList.add('no-webgl');
+  if (reason) console.info(`[reaction-timer] 3D background disabled: ${reason}`);
+}
+
+async function loadScene() {
+  try {
+    THREE = await import('three'); // lazy: a CDN failure only removes the 3D layer
+    if (!isWebGLAvailable()) return enableCssFallback('WebGL 2 is not available');
+
+    scene = createScene(document.getElementById('scene'), {
+      onContextLost() {
+        scene?.destroy();
+        scene = null;
+        enableCssFallback('WebGL context lost');
+      },
+    });
+    if (!scene) return enableCssFallback('renderer could not be created');
+    scene.setState(game.getState().phase);
+  } catch (error) {
+    enableCssFallback(error instanceof Error ? error.message : String(error));
+  }
+}
+
+game.subscribe(onStateChange);
+ui.render(game.getState());
+ui.renderStats(summarize(record));
+bindInput();
+loadScene();
+    </script>
   </body>
 </html>
