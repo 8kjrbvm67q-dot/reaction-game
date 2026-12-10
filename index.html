@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Reaction Timer: test your reflexes</title>
+    <meta
+      name="description"
+      content="A precise reaction-time game with an animated Three.js background. Wait for the signal, react, and see your time in milliseconds."
+    />
+    <meta name="theme-color" content="#0F1115" />
+    <meta name="color-scheme" content="dark" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap"
+    />
+    <link rel="stylesheet" href="css/styles.css" />
+
+    <!-- Three.js pinned to one version; no bundler needed. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+        }
+      }
+    </script>
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <canvas id="scene" class="scene" aria-hidden="true"></canvas>
+
+    <div class="app">
+      <header class="app-header">
+        <p class="brand"><span class="brand-mark" aria-hidden="true"></span>Reaction Timer</p>
+        <p class="brand-tag">How fast are your reflexes?</p>
+      </header>
+
+      <main id="stage" class="stage" data-state="idle" aria-labelledby="status-title">
+        <div class="stage-inner">
+          <p id="status-eyebrow" class="eyebrow">Reaction test</p>
+          <h1 id="status-title" class="status-title">How fast are you?</h1>
+          <p id="result" class="result" hidden>
+            <span id="result-value" class="result-value">0</span>
+            <span class="result-unit">ms</span>
+          </p>
+          <p id="status-hint" class="status-hint">
+            When the panel turns teal and says “Click now!”, react as fast as you can.
+          </p>
+          <button id="primary-btn" class="btn btn-primary" type="button">Start</button>
+          <p id="key-hint" class="key-hint">or press <kbd>Space</kbd> / <kbd>Enter</kbd></p>
+        </div>
+      </main>
+
+      <section class="stats" aria-labelledby="stats-title">
+        <h2 id="stats-title" class="sr-only">Your stats</h2>
+        <dl class="stats-grid">
+          <div class="stat">
+            <dt>Personal best</dt>
+            <dd id="stat-best">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Average (last 5)</dt>
+            <dd id="stat-avg">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Attempts</dt>
+            <dd id="stat-count">0</dd>
+          </div>
+        </dl>
+        <div class="stats-footer">
+          <ol id="recent-list" class="recent" aria-label="Last 5 attempts in milliseconds" hidden></ol>
+          <button id="clear-btn" class="btn btn-ghost" type="button" disabled>Clear history</button>
+        </div>
+      </section>
+
+      <p id="announcer" class="sr-only" aria-live="assertive" aria-atomic="true"></p>
+      <noscript><p class="noscript">This game needs JavaScript enabled.</p></noscript>
+    </div>
+  </body>
+</html>
